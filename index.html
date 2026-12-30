@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Stack Balance</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="game-shell">
+    <canvas id="game-canvas" aria-label="Stack Balance 2D Physics Game"></canvas>
+
+    <!-- HUD -->
+    <header id="hud" class="hud hidden">
+      <div class="hud-group">
+        <div class="metric">
+          <span class="metric-label">HEIGHT</span>
+          <span id="height-value" class="metric-value">0</span>
+        </div>
+        <div class="metric">
+          <span class="metric-label">BEST</span>
+          <span id="best-value" class="metric-value">0</span>
+        </div>
+      </div>
+
+      <div class="stability-panel">
+        <div class="stability-head">
+          <span class="metric-label">STABILITY</span>
+          <span id="stability-value" class="stability-pct">100%</span>
+        </div>
+        <div class="stability-track">
+          <div class="stability-center"></div>
+          <div id="stability-needle" class="stability-needle"></div>
+        </div>
+      </div>
+
+      <div class="hud-group hud-right">
+        <span id="next-weight" class="weight-pill">MED</span>
+        <button id="restart-icon-btn" class="icon-btn" type="button" title="Restart (R)" aria-label="Restart">↻</button>
+      </div>
+    </header>
+
+    <!-- Floating feedback -->
+    <div id="toast" class="toast" aria-live="polite"></div>
+
+    <!-- Title / Start Overlay -->
+    <section id="start-overlay" class="overlay">
+      <div class="panel">
+        <div class="emblem" aria-hidden="true">
+          <span class="eb eb-top"></span>
+          <span class="eb eb-mid"></span>
+          <span class="eb eb-bot"></span>
+        </div>
+        <h1>Stack Balance</h1>
+        <p class="lead">Build the tallest stable tower from irregular blocks before gravity tips it over.</p>
+        <button id="start-btn" class="btn-primary" type="button">Start Game</button>
+        <p class="controls-note">Move with mouse or <kbd>←</kbd> <kbd>→</kbd> · Drop with click or <kbd>Space</kbd></p>
+      </div>
+    </section>
+
+    <!-- Game Over Overlay -->
+    <section id="gameover-overlay" class="overlay hidden">
+      <div class="panel">
+        <h2 id="gameover-title">Tower Collapsed</h2>
+        <div class="stats-grid">
+          <div class="stat-box">
+            <span class="metric-label">HEIGHT</span>
+            <span id="final-height" class="stat-num">0</span>
+          </div>
+          <div class="stat-box">
+            <span class="metric-label">BEST</span>
+            <span id="final-best" class="stat-num">0</span>
+          </div>
+          <div class="stat-box">
+            <span class="metric-label">STABILITY</span>
+            <span id="final-stability" class="stat-num">0%</span>
+          </div>
+          <div class="stat-box">
+            <span class="metric-label">PERFECT</span>
+            <span id="final-perfect" class="stat-num">0</span>
+          </div>
+        </div>
+        <button id="retry-btn" class="btn-primary" type="button">Play Again</button>
+        <p class="controls-note">Press <kbd>Space</kbd> or <kbd>R</kbd> to restart</p>
+      </div>
+    </section>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>
