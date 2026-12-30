@@ -59,6 +59,8 @@
 
           <div class="hud-group">
             <span id="stage-goal" class="weight-pill">STARTER 0/3</span>
+            <span id="cap-pill" class="weight-pill hidden">LEFT 12</span>
+            <span id="wind-pill" class="weight-pill hidden">WIND →</span>
             <span id="timer-value" class="weight-pill">00:00</span>
             <span id="next-weight" class="weight-pill">MED</span>
           </div>
@@ -104,7 +106,10 @@
                 <span id="final-perfect" class="stat-num">0</span>
               </div>
             </div>
-            <button id="retry-btn" class="btn-primary" type="button">Play Again</button>
+            <div style="display:flex; flex-direction:column; gap:8px;">
+              <button id="next-level-btn" class="btn-primary hidden" type="button">Next Level</button>
+              <button id="retry-btn" class="btn-primary" type="button">Play Again</button>
+            </div>
           </div>
         </section>
       </div>

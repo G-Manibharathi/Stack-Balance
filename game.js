@@ -21,6 +21,8 @@
   const stabilityValueEl = document.getElementById("stability-value");
   const stabilityNeedleEl = document.getElementById("stability-needle");
   const stageGoalEl = document.getElementById("stage-goal");
+  const capPillEl = document.getElementById("cap-pill");
+  const windPillEl = document.getElementById("wind-pill");
   const timerValueEl = document.getElementById("timer-value");
   const nextWeightEl = document.getElementById("next-weight");
   const retryTopBtn = document.getElementById("retry-top-btn");
@@ -31,6 +33,7 @@
   const gameoverOverlay = document.getElementById("gameover-overlay");
   const gameoverTitleEl = document.getElementById("gameover-title");
   const gameoverReasonEl = document.getElementById("gameover-reason");
+  const nextLevelBtn = document.getElementById("next-level-btn");
   const retryBtn = document.getElementById("retry-btn");
   const finalHeightEl = document.getElementById("final-height");
   const finalBestEl = document.getElementById("final-best");
@@ -95,7 +98,32 @@
   let timerFrozen = false;
   const STARTER_GOAL = 3;
   const LEVEL1_GOAL = 8; // winnable Level 1 target: 8 stable stacked blocks
+  const LEVELS = {
+    1: {
+      id: 1,
+      name: "Level 1",
+      goal: LEVEL1_GOAL,
+      baseWidth: BASE_WIDTH,
+      starterBlocks: STARTER_GOAL,
+      blockCap: null,
+      windEnabled: false
+    },
+    2: {
+      id: 2,
+      name: "Level 2",
+      goal: 10,
+      baseWidth: 185,
+      starterBlocks: 0,
+      blockCap: 12, // strict resource cap
+      windEnabled: true // secondary environmental wind switch
+    }
+  };
+  let currentLevel = 1;
+  let blocksUsed = 0;
+  let windForce = 0; // px/s^2 horizontal push during dropping in Level 2
+  let windTimer = 0;
   let outcomeReason = "";
+  let lastRunWon = false;
 
   let cameraY = 0;
   let targetCameraY = 0;
@@ -254,10 +282,29 @@
     heightEl.textContent = towerHeight;
     bestEl.textContent = best;
 
+    const cfg = LEVELS[currentLevel];
     if (stageGoalEl) {
       stageGoalEl.textContent = hazardsActive
-        ? `GOAL ${Math.min(towerHeight, LEVEL1_GOAL)}/${LEVEL1_GOAL}`
+        ? `L${cfg.id} ${Math.min(towerHeight, cfg.goal)}/${cfg.goal}`
         : `STARTER ${Math.min(towerHeight, STARTER_GOAL)}/${STARTER_GOAL}`;
+    }
+    if (capPillEl) {
+      if (cfg.blockCap !== null) {
+        const left = Math.max(0, cfg.blockCap - blocksUsed);
+        capPillEl.textContent = `LEFT ${left}`;
+        capPillEl.classList.remove("hidden");
+      } else {
+        capPillEl.classList.add("hidden");
+      }
+    }
+    if (windPillEl) {
+      if (cfg.windEnabled) {
+        const arrow = windForce > 10 ? "→" : windForce < -10 ? "←" : "•";
+        windPillEl.textContent = `WIND ${arrow}`;
+        windPillEl.classList.remove("hidden");
+      } else {
+        windPillEl.classList.add("hidden");
+      }
     }
     if (timerValueEl) {
       timerValueEl.textContent = formatTime(elapsedSec);
@@ -305,9 +352,10 @@
   }
 
   function spawnBlock() {
+    const cfg = LEVELS[currentLevel];
     const top = blocks[blocks.length - 1];
     const placed = Math.max(0, blocks.length - 1);
-    const isStarter = placed < 3;
+    const isStarter = placed < cfg.starterBlocks;
 
     // Guided starter stage uses friendly shapes, widths, and Light/Med weights;
     // heavier blocks & irregular extremes unlock only after the starter stage.
@@ -319,10 +367,10 @@
       : WEIGHTS[Math.floor(Math.random() * WEIGHTS.length)];
     const h = isStarter ? 28 : Math.round(22 + Math.random() * 16);
     const wFactor = isStarter ? 0.92 : (0.78 + Math.random() * 0.42);
-    const w = clamp(Math.round(top.w * wFactor), 44, BASE_WIDTH);
+    const w = clamp(Math.round(top.w * wFactor), 44, cfg.baseWidth);
 
     moveDir = isStarter ? 1 : (Math.random() < 0.5 ? 1 : -1);
-    autoSpeed = isStarter ? 150 : (200 + Math.min(placed * 8, 220));
+    autoSpeed = isStarter ? 150 : (200 + Math.min(placed * 8, 220) + (cfg.id === 2 ? 25 : 0));
 
     const minX = 120 + w / 2;
     const maxX = LOGICAL_W - 120 - w / 2;
@@ -347,17 +395,20 @@
     updateHUD();
   }
 
-  function startGame() {
-    // Always reproduces the exact opening arrangement
+  function startGame(levelId = currentLevel) {
+    currentLevel = LEVELS[levelId] ? levelId : 1;
+    const cfg = LEVELS[currentLevel];
+
+    // Always clears transient state and reproduces the exact opening arrangement
     blocks = [
       makeBlockObject({
         x: CENTER_X,
         y: GROUND_Y,
-        w: BASE_WIDTH,
+        w: cfg.baseWidth,
         h: BASE_HEIGHT,
         shape: "rect",
         weight: WEIGHTS[1],
-        color: "#334155",
+        color: currentLevel === 2 ? "#475569" : "#334155",
         isBase: true,
         perfect: false,
         state: "completed"
@@ -366,8 +417,12 @@
     debris = [];
     particles = [];
     perfectCount = 0;
-    firstDropDone = false;
-    hazardsActive = false;
+    blocksUsed = 0;
+    windForce = cfg.windEnabled ? 115 : 0;
+    windTimer = 0;
+    firstDropDone = currentLevel !== 1; // hint only in Level 1 tutorial
+    hazardsActive = !cfg.starterBlocks; // Level 2 starts with hazards live
+    lastRunWon = false;
     elapsedSec = 0;
     timerFrozen = false;
     cameraY = 0;
@@ -381,6 +436,7 @@
 
     startOverlay.classList.add("hidden");
     gameoverOverlay.classList.add("hidden");
+    if (nextLevelBtn) nextLevelBtn.classList.add("hidden");
     hudEl.classList.remove("hidden");
 
     spawnBlock();
@@ -435,14 +491,16 @@
 
   function triggerWin(towerHeight) {
     if (mode === "gameover") return;
+    const cfg = LEVELS[currentLevel];
     mode = "gameover";
+    lastRunWon = true;
     timerFrozen = true;
     activeBlock = null;
     if (towerHeight > best) {
       best = towerHeight;
       localStorage.setItem(STORAGE_KEY, String(best));
     }
-    collapseReason = "Level 1 Complete!";
+    collapseReason = `${cfg.name} Complete!`;
     outcomeReason = `You built a stable ${towerHeight}-block tower in ${formatTime(elapsedSec)}.`;
     showToast("YOU WIN!", "#34d399");
     showGameOver();
@@ -457,6 +515,10 @@
     }
     gameoverTitleEl.textContent = collapseReason;
     if (gameoverReasonEl) gameoverReasonEl.textContent = outcomeReason;
+    if (nextLevelBtn) {
+      if (lastRunWon && LEVELS[currentLevel + 1]) nextLevelBtn.classList.remove("hidden");
+      else nextLevelBtn.classList.add("hidden");
+    }
     finalHeightEl.textContent = towerHeight;
     finalBestEl.textContent = best;
     finalStabilityEl.textContent = `${lastStabilityPct}%`;
@@ -467,8 +529,10 @@
 
   function dropBlock() {
     if (mode !== "playing" || !activeBlock) return;
+    blocksUsed += 1;
     mode = "dropping";
     activeBlock.vy = DROP_IMPULSE;
+    updateHUD();
   }
 
   function resolveLanding() {
@@ -610,10 +674,18 @@
       localStorage.setItem(STORAGE_KEY, String(best));
     }
 
-    // Detect Level 1 win directly from play
-    if (towerHeight >= LEVEL1_GOAL) {
+    const cfg = LEVELS[currentLevel];
+    // Detect current level win directly from play
+    if (towerHeight >= cfg.goal) {
       updateHUD();
       triggerWin(towerHeight);
+      return;
+    }
+
+    // Strict resource cap check in Level 2
+    if (cfg.blockCap !== null && blocksUsed >= cfg.blockCap) {
+      updateHUD();
+      triggerCollapse("Out of Blocks!");
       return;
     }
 
@@ -642,11 +714,20 @@
 
     cameraY = lerp(cameraY, targetCameraY, Math.min(1, dt * 6));
 
-    // Level 1 mechanic in update(): keep live tower stability & centre-of-mass tilt updated
+    // Level 1 & 2 mechanics in update(): elapsed timer, wind switch, & live stability
     if (mode === "playing" || mode === "dropping") {
       if (!timerFrozen) {
         elapsedSec += dt;
         if (timerValueEl) timerValueEl.textContent = formatTime(elapsedSec);
+      }
+      const cfg = LEVELS[currentLevel];
+      if (cfg.windEnabled) {
+        windTimer += dt;
+        if (windTimer >= 4.2) {
+          windTimer = 0;
+          windForce = windForce >= 0 ? -115 : 115;
+          updateHUD();
+        }
       }
       const stab = computeStability();
       const base = blocks[0];
@@ -678,6 +759,10 @@
       }
     } else if (mode === "dropping" && activeBlock) {
       const prevBottom = activeBlock.y + activeBlock.h;
+      const cfg = LEVELS[currentLevel];
+      if (cfg.windEnabled) {
+        activeBlock.x = clamp(activeBlock.x + windForce * dt * 0.45, activeBlock.minX, activeBlock.maxX);
+      }
       activeBlock.vy = Math.min(MAX_FALL_SPEED, activeBlock.vy + GRAVITY * activeBlock.weight.gravityMult * dt);
       activeBlock.y += activeBlock.vy * dt;
       const newBottom = activeBlock.y + activeBlock.h;
@@ -1154,7 +1239,12 @@
 
   function actionRetry() {
     clearHeldInputs();
-    startGame();
+    startGame(currentLevel);
+  }
+
+  function actionNextLevel() {
+    clearHeldInputs();
+    startGame(currentLevel + 1);
   }
 
   // Clear stuck held inputs on window blur / tab switch
@@ -1210,8 +1300,16 @@
 
   startBtn.addEventListener("click", (e) => {
     e.stopPropagation();
-    actionRetry();
+    clearHeldInputs();
+    startGame(1);
   });
+
+  if (nextLevelBtn) {
+    nextLevelBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      actionNextLevel();
+    });
+  }
 
   retryBtn.addEventListener("click", (e) => {
     e.stopPropagation();
