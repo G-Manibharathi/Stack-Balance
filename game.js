@@ -86,6 +86,8 @@
   let lastStabilityPct = 100;
   let collapseReason = "Tower Collapsed";
   let collapseTimer = 0;
+  let firstDropDone = false; // short hint shown until first successful landing
+  let hazardsActive = false; // kept inactive during the guided starter stage
 
   let cameraY = 0;
   let targetCameraY = 0;
@@ -264,14 +266,23 @@
   // ---------------------------------------------------------------------------
   function spawnBlock() {
     const top = blocks[blocks.length - 1];
-    const shape = SHAPES[Math.floor(Math.random() * SHAPES.length)];
-    const weight = WEIGHTS[Math.floor(Math.random() * WEIGHTS.length)];
-    const h = Math.round(22 + Math.random() * 16);
-    const wFactor = 0.78 + Math.random() * 0.42;
+    const placed = Math.max(0, blocks.length - 1);
+    const isStarter = placed < 3;
+
+    // Guided starter stage uses friendly shapes, widths, and Light/Med weights;
+    // heavier blocks & irregular extremes unlock only after the starter stage.
+    const shape = isStarter
+      ? (placed === 0 ? "rect" : placed === 1 ? "bevel" : "trapezoid")
+      : SHAPES[Math.floor(Math.random() * SHAPES.length)];
+    const weight = isStarter
+      ? WEIGHTS[placed === 0 ? 0 : 1]
+      : WEIGHTS[Math.floor(Math.random() * WEIGHTS.length)];
+    const h = isStarter ? 28 : Math.round(22 + Math.random() * 16);
+    const wFactor = isStarter ? 0.92 : (0.78 + Math.random() * 0.42);
     const w = clamp(Math.round(top.w * wFactor), 44, BASE_WIDTH);
 
     moveDir = Math.random() < 0.5 ? 1 : -1;
-    autoSpeed = 200 + Math.min((blocks.length - 1) * 8, 220);
+    autoSpeed = isStarter ? 150 : (200 + Math.min(placed * 8, 220));
 
     const minX = 120 + w / 2;
     const maxX = LOGICAL_W - 120 - w / 2;
@@ -307,6 +318,8 @@
     debris = [];
     particles = [];
     perfectCount = 0;
+    firstDropDone = false;
+    hazardsActive = false;
     cameraY = 0;
     targetCameraY = 0;
     towerTilt = 0;
@@ -488,6 +501,13 @@
     }
 
     const towerHeight = Math.max(0, blocks.length - 1);
+    if (towerHeight >= 1 && !firstDropDone) {
+      firstDropDone = true;
+    }
+    if (towerHeight >= 3 && !hazardsActive) {
+      hazardsActive = true;
+      showToast("STAGE LIVE!", "#38bdf8");
+    }
     if (towerHeight > best) {
       best = towerHeight;
       localStorage.setItem(STORAGE_KEY, String(best));
@@ -495,10 +515,13 @@
 
     activeBlock = null;
     const stab = computeStability();
-    towerTiltTarget = clamp(stab.offsetRatio, -1.1, 1.1) * MAX_TILT;
+    // Keep strong tilt hazard gentle/inactive during the guided starter stage
+    towerTiltTarget = hazardsActive
+      ? clamp(stab.offsetRatio, -1.1, 1.1) * MAX_TILT
+      : clamp(stab.offsetRatio, -0.3, 0.3) * MAX_TILT * 0.45;
     targetCameraY = Math.max(0, (blocks.length - 5) * 30);
 
-    if (Math.abs(stab.offsetRatio) >= 1) {
+    if (hazardsActive && Math.abs(stab.offsetRatio) >= 1) {
       updateHUD();
       triggerCollapse("Tower Tipped Over!");
       return;
@@ -687,8 +710,14 @@
 
     if (perfect) {
       buildBlockPath(left, y, w, h, shape, isBase);
-      ctx.strokeStyle = "rgba(254, 240, 138, 0.92)";
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = "rgba(254, 240, 138, 0.95)";
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+    } else {
+      // Crisp dark outline separates usable blocks cleanly from the muted sky background
+      buildBlockPath(left, y, w, h, shape, isBase);
+      ctx.strokeStyle = "rgba(15, 23, 42, 0.55)";
+      ctx.lineWidth = 1.5;
       ctx.stroke();
     }
 
@@ -891,6 +920,28 @@
         buildBlockPath(activeBlock.x - activeBlock.w / 2, previewY, activeBlock.w, activeBlock.h, activeBlock.shape, false);
         ctx.stroke();
         ctx.restore();
+
+        // Short first-interaction hint removed automatically after the first successful drop
+        if (!firstDropDone) {
+          ctx.save();
+          const hx = clamp(activeBlock.x, 150, LOGICAL_W - 150);
+          const hy = Math.max(58, activeBlock.y - 18);
+          const label = "Align & click or press Space to drop";
+          ctx.font = "700 13px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+          const tw = ctx.measureText(label).width;
+          ctx.fillStyle = "rgba(15, 23, 42, 0.82)";
+          ctx.beginPath();
+          ctx.roundRect(hx - tw / 2 - 12, hy - 14, tw + 24, 26, 8);
+          ctx.fill();
+          ctx.strokeStyle = "rgba(56, 189, 248, 0.75)";
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+          ctx.fillStyle = "#f8fafc";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(label, hx, hy - 1);
+          ctx.restore();
+        }
       }
       drawBlock(activeBlock.x, activeBlock.y, activeBlock.w, activeBlock.h, activeBlock.color, activeBlock.shape, false, false, activeBlock.weight);
     }
