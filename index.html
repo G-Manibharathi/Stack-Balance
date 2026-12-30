@@ -7,83 +7,112 @@
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <div id="game-shell">
-    <canvas id="game-canvas" aria-label="Stack Balance 2D Physics Game"></canvas>
-
-    <!-- HUD -->
-    <header id="hud" class="hud hidden">
-      <div class="hud-group">
-        <div class="metric">
-          <span class="metric-label">HEIGHT</span>
-          <span id="height-value" class="metric-value">0</span>
-        </div>
-        <div class="metric">
-          <span class="metric-label">BEST</span>
-          <span id="best-value" class="metric-value">0</span>
-        </div>
+  <div id="app">
+    <!-- Reserved top bar for instructions & retry (never overlaps the 960x540 playfield) -->
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-dot"></span>
+        <span class="brand-name">Stack Balance</span>
       </div>
 
-      <div class="stability-panel">
-        <div class="stability-head">
-          <span class="metric-label">STABILITY</span>
-          <span id="stability-value" class="stability-pct">100%</span>
-        </div>
-        <div class="stability-track">
-          <div class="stability-center"></div>
-          <div id="stability-needle" class="stability-needle"></div>
-        </div>
+      <div class="topbar-instructions">
+        <span>Move: mouse or <kbd>←</kbd> <kbd>→</kbd></span>
+        <span class="sep">·</span>
+        <span>Drop: click or <kbd>Space</kbd></span>
+        <span class="sep">·</span>
+        <span>Retry: <kbd>R</kbd></span>
       </div>
 
-      <div class="hud-group hud-right">
-        <span id="next-weight" class="weight-pill">MED</span>
-        <button id="restart-icon-btn" class="icon-btn" type="button" title="Restart (R)" aria-label="Restart">↻</button>
+      <div class="topbar-actions">
+        <button id="retry-top-btn" class="btn-topbar" type="button" title="Retry (R)">Retry</button>
       </div>
     </header>
 
-    <!-- Floating feedback -->
-    <div id="toast" class="toast" aria-live="polite"></div>
+    <!-- Main stage fits the 960x540 logical canvas inside the remaining window space -->
+    <main id="stage">
+      <div id="canvas-frame">
+        <canvas id="game-canvas" width="960" height="540" aria-label="Stack Balance 960x540 Playfield"></canvas>
 
-    <!-- Title / Start Overlay -->
-    <section id="start-overlay" class="overlay">
-      <div class="panel">
-        <div class="emblem" aria-hidden="true">
-          <span class="eb eb-top"></span>
-          <span class="eb eb-mid"></span>
-          <span class="eb eb-bot"></span>
-        </div>
-        <h1>Stack Balance</h1>
-        <p class="lead">Build the tallest stable tower from irregular blocks before gravity tips it over.</p>
-        <button id="start-btn" class="btn-primary" type="button">Start Game</button>
-        <p class="controls-note">Move with mouse or <kbd>←</kbd> <kbd>→</kbd> · Drop with click or <kbd>Space</kbd></p>
-      </div>
-    </section>
+        <!-- HUD overlay inside canvas frame -->
+        <div id="hud" class="hud hidden">
+          <div class="hud-group">
+            <div class="metric">
+              <span class="metric-label">HEIGHT</span>
+              <span id="height-value" class="metric-value">0</span>
+            </div>
+            <div class="metric">
+              <span class="metric-label">BEST</span>
+              <span id="best-value" class="metric-value">0</span>
+            </div>
+          </div>
 
-    <!-- Game Over Overlay -->
-    <section id="gameover-overlay" class="overlay hidden">
-      <div class="panel">
-        <h2 id="gameover-title">Tower Collapsed</h2>
-        <div class="stats-grid">
-          <div class="stat-box">
-            <span class="metric-label">HEIGHT</span>
-            <span id="final-height" class="stat-num">0</span>
+          <div class="stability-panel">
+            <div class="stability-head">
+              <span class="metric-label">STABILITY</span>
+              <span id="stability-value" class="stability-pct">100%</span>
+            </div>
+            <div class="stability-track">
+              <div class="stability-center"></div>
+              <div id="stability-needle" class="stability-needle"></div>
+            </div>
           </div>
-          <div class="stat-box">
-            <span class="metric-label">BEST</span>
-            <span id="final-best" class="stat-num">0</span>
-          </div>
-          <div class="stat-box">
-            <span class="metric-label">STABILITY</span>
-            <span id="final-stability" class="stat-num">0%</span>
-          </div>
-          <div class="stat-box">
-            <span class="metric-label">PERFECT</span>
-            <span id="final-perfect" class="stat-num">0</span>
+
+          <div class="hud-group">
+            <span id="next-weight" class="weight-pill">MED</span>
           </div>
         </div>
-        <button id="retry-btn" class="btn-primary" type="button">Play Again</button>
-        <p class="controls-note">Press <kbd>Space</kbd> or <kbd>R</kbd> to restart</p>
+
+        <!-- Floating feedback -->
+        <div id="toast" class="toast" aria-live="polite"></div>
+
+        <!-- Title / Start Overlay -->
+        <section id="start-overlay" class="overlay">
+          <div class="panel">
+            <div class="emblem" aria-hidden="true">
+              <span class="eb eb-top"></span>
+              <span class="eb eb-mid"></span>
+              <span class="eb eb-bot"></span>
+            </div>
+            <h1>Stack Balance</h1>
+            <p class="lead">Build the tallest stable tower from irregular blocks inside the 960×540 playfield.</p>
+            <button id="start-btn" class="btn-primary" type="button">Start Game</button>
+          </div>
+        </section>
+
+        <!-- Game Over Overlay -->
+        <section id="gameover-overlay" class="overlay hidden">
+          <div class="panel">
+            <h2 id="gameover-title">Tower Collapsed</h2>
+            <div class="stats-grid">
+              <div class="stat-box">
+                <span class="metric-label">HEIGHT</span>
+                <span id="final-height" class="stat-num">0</span>
+              </div>
+              <div class="stat-box">
+                <span class="metric-label">BEST</span>
+                <span id="final-best" class="stat-num">0</span>
+              </div>
+              <div class="stat-box">
+                <span class="metric-label">STABILITY</span>
+                <span id="final-stability" class="stat-num">0%</span>
+              </div>
+              <div class="stat-box">
+                <span class="metric-label">PERFECT</span>
+                <span id="final-perfect" class="stat-num">0</span>
+              </div>
+            </div>
+            <button id="retry-btn" class="btn-primary" type="button">Play Again</button>
+          </div>
+        </section>
       </div>
-    </section>
+    </main>
+
+    <!-- Reserved compact footer -->
+    <footer class="footerbar">
+      <span>Logical canvas: 960 × 540</span>
+      <span id="pointer-readout">Pointer: —</span>
+      <span id="size-readout">View: —</span>
+    </footer>
   </div>
 
   <script src="game.js"></script>

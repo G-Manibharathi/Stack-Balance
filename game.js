@@ -2,6 +2,14 @@
   "use strict";
 
   // ---------------------------------------------------------------------------
+  // Logical Canvas Dimensions (fixed 960 x 540 playfield)
+  // ---------------------------------------------------------------------------
+  const LOGICAL_W = 960;
+  const LOGICAL_H = 540;
+  const CENTER_X = LOGICAL_W / 2;
+  const GROUND_Y = LOGICAL_H - 92; // Top surface of the pedestal base
+
+  // ---------------------------------------------------------------------------
   // DOM Elements
   // ---------------------------------------------------------------------------
   const canvas = document.getElementById("game-canvas");
@@ -13,7 +21,7 @@
   const stabilityValueEl = document.getElementById("stability-value");
   const stabilityNeedleEl = document.getElementById("stability-needle");
   const nextWeightEl = document.getElementById("next-weight");
-  const restartIconBtn = document.getElementById("restart-icon-btn");
+  const retryTopBtn = document.getElementById("retry-top-btn");
   const toastEl = document.getElementById("toast");
 
   const startOverlay = document.getElementById("start-overlay");
@@ -26,17 +34,19 @@
   const finalStabilityEl = document.getElementById("final-stability");
   const finalPerfectEl = document.getElementById("final-perfect");
 
+  const pointerReadoutEl = document.getElementById("pointer-readout");
+  const sizeReadoutEl = document.getElementById("size-readout");
+
   // ---------------------------------------------------------------------------
   // Constants
   // ---------------------------------------------------------------------------
-  const STORAGE_KEY = "stack_balance_original_best";
+  const STORAGE_KEY = "stack_balance_960_best";
   const BASE_WIDTH = 220;
-  const BASE_HEIGHT = 44;
-  const WORLD_GROUND_Y = 0; // Top surface of the pedestal
+  const BASE_HEIGHT = 40;
   const PERFECT_TOLERANCE = 6;
   const MIN_BLOCK_WIDTH = 16;
-  const GRAVITY = 1550;
-  const MAX_FALL_SPEED = 1100;
+  const GRAVITY = 1500;
+  const MAX_FALL_SPEED = 1050;
   const DROP_IMPULSE = 85;
   const MAX_TILT = 0.24;
 
@@ -55,12 +65,7 @@
   // ---------------------------------------------------------------------------
   // State
   // ---------------------------------------------------------------------------
-  let width = 0;
-  let height = 0;
-  let dpr = 1;
-
-  // "menu" | "playing" | "dropping" | "collapsing" | "gameover"
-  let mode = "menu";
+  let mode = "menu"; // "menu" | "playing" | "dropping" | "collapsing" | "gameover"
 
   let blocks = [];
   let debris = [];
@@ -72,7 +77,7 @@
 
   let activeBlock = null;
   let moveDir = 1;
-  let autoSpeed = 210;
+  let autoSpeed = 200;
   let manualControl = false;
   const keys = { left: false, right: false };
 
@@ -89,6 +94,32 @@
   let towerTiltVel = 0;
   let screenShake = 0;
   let toastTimer = 0;
+
+  // ---------------------------------------------------------------------------
+  // DPR Setup for crisp 960x540 logical canvas
+  // ---------------------------------------------------------------------------
+  function configureCanvas() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(LOGICAL_W * dpr);
+    canvas.height = Math.round(LOGICAL_H * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const rect = canvas.getBoundingClientRect();
+    sizeReadoutEl.textContent = `View: ${Math.round(rect.width)}×${Math.round(rect.height)} (${window.innerWidth}×${window.innerHeight})`;
+  }
+
+  window.addEventListener("resize", configureCanvas);
+
+  // Map pointer event through canvas bounding rectangle into 960x540 logical space
+  function mapPointerToLogical(e) {
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = LOGICAL_W / rect.width;
+    const scaleY = LOGICAL_H / rect.height;
+    return {
+      x: (e.clientX - rect.left) * scaleX,
+      y: (e.clientY - rect.top) * scaleY
+    };
+  }
 
   // ---------------------------------------------------------------------------
   // Utilities
@@ -133,71 +164,53 @@
     }
   }
 
-  // ---------------------------------------------------------------------------
-  // Environment Setup & Resize
-  // ---------------------------------------------------------------------------
   function initEnvironment() {
     clouds = [];
     for (let i = 0; i < 8; i++) {
       clouds.push({
-        x: Math.random() * width,
-        y: Math.random() * height * 0.68,
-        scale: 0.55 + Math.random() * 0.9,
-        speed: 8 + Math.random() * 12,
-        alpha: 0.55 + Math.random() * 0.35,
+        x: Math.random() * LOGICAL_W,
+        y: 45 + Math.random() * 250,
+        scale: 0.55 + Math.random() * 0.7,
+        speed: 10 + Math.random() * 14,
+        alpha: 0.55 + Math.random() * 0.32,
         bob: Math.random() * Math.PI * 2
       });
     }
     stars = [];
-    for (let i = 0; i < 70; i++) {
+    for (let i = 0; i < 65; i++) {
       stars.push({
-        x: Math.random() * width,
-        y: Math.random() * height * 0.72,
-        r: 0.8 + Math.random() * 1.7,
+        x: Math.random() * LOGICAL_W,
+        y: Math.random() * (LOGICAL_H * 0.72),
+        r: 0.8 + Math.random() * 1.6,
         phase: Math.random() * Math.PI * 2
       });
     }
     birds = [];
     for (let i = 0; i < 4; i++) {
       birds.push({
-        x: Math.random() * width,
-        y: height * (0.14 + Math.random() * 0.28),
+        x: Math.random() * LOGICAL_W,
+        y: 70 + Math.random() * 160,
         speed: 24 + Math.random() * 22,
-        scale: 0.7 + Math.random() * 0.45,
+        scale: 0.65 + Math.random() * 0.45,
         phase: Math.random() * Math.PI * 2
       });
     }
     grassBlades = [];
-    for (let x = -460; x <= 460; x += 14) {
+    for (let x = 8; x < LOGICAL_W; x += 16) {
       grassBlades.push({
         x: x + (Math.random() - 0.5) * 6,
-        h: 7 + Math.random() * 8,
+        h: 7 + Math.random() * 7,
         phase: Math.random() * Math.PI * 2
       });
     }
   }
 
-  function resize() {
-    dpr = Math.min(window.devicePixelRatio || 1, 2);
-    width = window.innerWidth;
-    height = window.innerHeight;
-    canvas.width = Math.floor(width * dpr);
-    canvas.height = Math.floor(height * dpr);
-    canvas.style.width = width + "px";
-    canvas.style.height = height + "px";
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    initEnvironment();
-  }
-
-  window.addEventListener("resize", resize);
-  resize();
-
   // ---------------------------------------------------------------------------
-  // Tower Stability Calculation (Weighted Center of Mass)
+  // Weighted Center-of-Mass Stability Calculation
   // ---------------------------------------------------------------------------
   function computeStability() {
     if (blocks.length <= 1) {
-      return { comX: 0, offsetRatio: 0, pct: 100 };
+      return { comX: CENTER_X, offsetRatio: 0, pct: 100 };
     }
     const base = blocks[0];
     let totalMass = 0;
@@ -212,7 +225,7 @@
       sumX += b.x * mass;
     }
 
-    const comX = totalMass > 0 ? sumX / totalMass : 0;
+    const comX = totalMass > 0 ? sumX / totalMass : CENTER_X;
     const halfSupport = Math.max(base.w * 0.5, 20);
     const offsetRatio = (comX - base.x) / halfSupport;
     const pct = Math.round(clamp((1 - Math.abs(offsetRatio)) * 100, 0, 100));
@@ -253,24 +266,26 @@
     const top = blocks[blocks.length - 1];
     const shape = SHAPES[Math.floor(Math.random() * SHAPES.length)];
     const weight = WEIGHTS[Math.floor(Math.random() * WEIGHTS.length)];
-    const h = Math.round(22 + Math.random() * 18);
+    const h = Math.round(22 + Math.random() * 16);
     const wFactor = 0.78 + Math.random() * 0.42;
-    const w = clamp(Math.round(top.w * wFactor), 44, Math.min(BASE_WIDTH, width * 0.54));
-    const travelRange = Math.min(width * 0.42, 230);
+    const w = clamp(Math.round(top.w * wFactor), 44, BASE_WIDTH);
 
     moveDir = Math.random() < 0.5 ? 1 : -1;
     autoSpeed = 200 + Math.min((blocks.length - 1) * 8, 220);
 
+    const minX = 120 + w / 2;
+    const maxX = LOGICAL_W - 120 - w / 2;
     activeBlock = {
-      x: manualControl ? 0 : -moveDir * travelRange,
-      y: top.y - (h * 3 + 40),
+      x: manualControl ? CENTER_X : (moveDir > 0 ? minX : maxX),
+      y: top.y - (h * 3 + 38),
       w,
       h,
       shape,
       weight,
       color: PALETTE[Math.floor(Math.random() * PALETTE.length)],
       vy: 0,
-      travelRange
+      minX,
+      maxX
     };
     updateHUD();
   }
@@ -278,9 +293,9 @@
   function startGame() {
     blocks = [
       {
-        x: 0,
-        y: WORLD_GROUND_Y,
-        w: Math.min(BASE_WIDTH, width * 0.58),
+        x: CENTER_X,
+        y: GROUND_Y,
+        w: BASE_WIDTH,
         h: BASE_HEIGHT,
         shape: "rect",
         weight: WEIGHTS[1],
@@ -313,7 +328,7 @@
     collapseReason = reason;
     mode = "collapsing";
     collapseTimer = 1.05;
-    screenShake = 11;
+    screenShake = 10;
 
     const dir = towerTilt >= 0 ? 1 : -1;
     const startIdx = Math.max(1, blocks.length - 14);
@@ -494,47 +509,44 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Single Update Step
+  // Update
   // ---------------------------------------------------------------------------
   function update(dt) {
-    // Environment drift
     for (const c of clouds) {
       c.x += c.speed * dt;
-      if (c.x - 130 * c.scale > width) {
-        c.x = -150 * c.scale;
-        c.y = Math.random() * height * 0.65;
+      if (c.x - 120 * c.scale > LOGICAL_W) {
+        c.x = -140 * c.scale;
+        c.y = 45 + Math.random() * 240;
       }
     }
     for (const bd of birds) {
       bd.x += bd.speed * dt;
-      if (bd.x > width + 40) {
+      if (bd.x > LOGICAL_W + 40) {
         bd.x = -40;
-        bd.y = height * (0.12 + Math.random() * 0.3);
+        bd.y = 70 + Math.random() * 150;
       }
     }
 
     cameraY = lerp(cameraY, targetCameraY, Math.min(1, dt * 6));
 
-    // Tower balance sway
     if (mode === "playing" || mode === "dropping") {
       const force = (towerTiltTarget - towerTilt) * 14;
       towerTiltVel = (towerTiltVel + force * dt) * Math.pow(0.99, dt * 60);
       towerTilt += towerTiltVel * dt;
     }
 
-    // Active block control / physics
     if (mode === "playing" && activeBlock) {
       const kDir = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
       if (kDir !== 0) {
         manualControl = true;
-        activeBlock.x = clamp(activeBlock.x + kDir * 360 * dt, -activeBlock.travelRange, activeBlock.travelRange);
+        activeBlock.x = clamp(activeBlock.x + kDir * 360 * dt, activeBlock.minX, activeBlock.maxX);
       } else if (!manualControl) {
         activeBlock.x += moveDir * autoSpeed * dt;
-        if (activeBlock.x > activeBlock.travelRange) {
-          activeBlock.x = activeBlock.travelRange;
+        if (activeBlock.x > activeBlock.maxX) {
+          activeBlock.x = activeBlock.maxX;
           moveDir = -1;
-        } else if (activeBlock.x < -activeBlock.travelRange) {
-          activeBlock.x = -activeBlock.travelRange;
+        } else if (activeBlock.x < activeBlock.minX) {
+          activeBlock.x = activeBlock.minX;
           moveDir = 1;
         }
       }
@@ -552,8 +564,8 @@
       if (overlapsX && prevBottom <= top.y + 1 && newBottom >= top.y) {
         activeBlock.y = top.y - activeBlock.h;
         resolveLanding();
-      } else if (newBottom >= WORLD_GROUND_Y + BASE_HEIGHT) {
-        activeBlock.y = WORLD_GROUND_Y + BASE_HEIGHT - activeBlock.h;
+      } else if (newBottom >= GROUND_Y + BASE_HEIGHT) {
+        activeBlock.y = GROUND_Y + BASE_HEIGHT - activeBlock.h;
         activeBlock.vy = 0;
         resolveLanding();
       }
@@ -564,15 +576,14 @@
       }
     }
 
-    // Debris with ground bounce
-    const floorY = WORLD_GROUND_Y + BASE_HEIGHT;
+    const floorY = GROUND_Y + BASE_HEIGHT;
     for (let i = debris.length - 1; i >= 0; i--) {
       const d = debris[i];
       d.vy += GRAVITY * dt;
       d.x += d.vx * dt;
       d.y += d.vy * dt;
       d.angle += d.vAngle * dt;
-      if (d.y + d.h > floorY && Math.abs(d.x) < width) {
+      if (d.y + d.h > floorY && d.x > -40 && d.x < LOGICAL_W + 40) {
         d.y = floorY - d.h;
         if (Math.abs(d.vy) > 95) {
           d.vy *= -0.28;
@@ -584,12 +595,11 @@
           d.vAngle *= 0.5;
         }
       }
-      if (d.y > cameraY + height + 300) {
+      if (d.y > cameraY + LOGICAL_H + 260) {
         debris.splice(i, 1);
       }
     }
 
-    // Particles
     for (let i = particles.length - 1; i >= 0; i--) {
       const p = particles[i];
       p.life -= dt;
@@ -610,7 +620,7 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Drawing Helpers
+  // Rendering (960 x 540 logical space)
   // ---------------------------------------------------------------------------
   function buildBlockPath(left, y, w, h, shape, isBase) {
     ctx.beginPath();
@@ -694,9 +704,28 @@
     }
   }
 
+  function drawCornerMarkers() {
+    const m = 8;
+    const len = 14;
+    ctx.save();
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.28)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    // Top-left
+    ctx.moveTo(m, m + len); ctx.lineTo(m, m); ctx.lineTo(m + len, m);
+    // Top-right
+    ctx.moveTo(LOGICAL_W - m - len, m); ctx.lineTo(LOGICAL_W - m, m); ctx.lineTo(LOGICAL_W - m, m + len);
+    // Bottom-left
+    ctx.moveTo(m, LOGICAL_H - m - len); ctx.lineTo(m, LOGICAL_H - m); ctx.lineTo(m + len, LOGICAL_H - m);
+    // Bottom-right
+    ctx.moveTo(LOGICAL_W - m - len, LOGICAL_H - m); ctx.lineTo(LOGICAL_W - m, LOGICAL_H - m); ctx.lineTo(LOGICAL_W - m, LOGICAL_H - m - len);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   function drawBackground(tNow) {
-    const altitude = clamp(cameraY / 1400, 0, 1);
-    const grad = ctx.createLinearGradient(0, 0, 0, height);
+    const altitude = clamp(cameraY / 1200, 0, 1);
+    const grad = ctx.createLinearGradient(0, 0, 0, LOGICAL_H);
     if (altitude < 0.5) {
       const t = altitude / 0.5;
       grad.addColorStop(0, `rgb(${Math.round(lerp(42, 24, t))},${Math.round(lerp(168, 52, t))},${Math.round(lerp(245, 130, t))})`);
@@ -708,25 +737,25 @@
       grad.addColorStop(1, `rgb(${Math.round(lerp(248, 58, t))},${Math.round(lerp(148, 52, t))},${Math.round(lerp(178, 116, t))})`);
     }
     ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, width, height);
+    ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
 
     // Sun
     if (altitude < 0.7) {
       const sunAlpha = clamp(1 - altitude / 0.7, 0, 1);
-      const sx = width * 0.78;
-      const sy = height * 0.22 + altitude * 120;
+      const sx = LOGICAL_W * 0.8;
+      const sy = 120 + altitude * 90;
       const pulse = 1 + Math.sin(tNow * 1.4) * 0.04;
-      const halo = ctx.createRadialGradient(sx, sy, 10, sx, sy, 140 * pulse);
+      const halo = ctx.createRadialGradient(sx, sy, 8, sx, sy, 120 * pulse);
       halo.addColorStop(0, `rgba(255, 247, 194, ${0.9 * sunAlpha})`);
       halo.addColorStop(0.35, `rgba(253, 224, 71, ${0.35 * sunAlpha})`);
       halo.addColorStop(1, "rgba(251, 146, 60, 0)");
       ctx.fillStyle = halo;
       ctx.beginPath();
-      ctx.arc(sx, sy, 140 * pulse, 0, Math.PI * 2);
+      ctx.arc(sx, sy, 120 * pulse, 0, Math.PI * 2);
       ctx.fill();
       ctx.fillStyle = `rgba(255, 251, 220, ${sunAlpha})`;
       ctx.beginPath();
-      ctx.arc(sx, sy, 30, 0, Math.PI * 2);
+      ctx.arc(sx, sy, 26, 0, Math.PI * 2);
       ctx.fill();
     }
 
@@ -742,26 +771,26 @@
       }
     }
 
-    // Fluffy clouds
+    // Clouds
     for (const c of clouds) {
-      const yPos = c.y + Math.sin(tNow * 0.7 + c.bob) * 5 + (cameraY * 0.12) % (height * 1.3);
-      if (yPos > height + 80) continue;
+      const yPos = c.y + Math.sin(tNow * 0.7 + c.bob) * 4 + (cameraY * 0.12) % 600;
+      if (yPos > LOGICAL_H + 80) continue;
       ctx.save();
       ctx.translate(c.x, yPos);
       ctx.scale(c.scale, c.scale);
       ctx.globalAlpha = c.alpha * (1 - starAlpha * 0.55);
       ctx.fillStyle = "rgba(255,255,255,0.9)";
       ctx.beginPath();
-      ctx.arc(0, 0, 26, 0, Math.PI * 2);
-      ctx.arc(28, -8, 32, 0, Math.PI * 2);
-      ctx.arc(60, 0, 24, 0, Math.PI * 2);
-      ctx.arc(-22, 5, 16, 0, Math.PI * 2);
+      ctx.arc(0, 0, 24, 0, Math.PI * 2);
+      ctx.arc(26, -7, 30, 0, Math.PI * 2);
+      ctx.arc(56, 0, 22, 0, Math.PI * 2);
+      ctx.arc(-20, 4, 15, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     }
     ctx.globalAlpha = 1;
 
-    // Distant birds
+    // Birds
     const birdAlpha = clamp(1 - altitude / 0.65, 0, 1) * 0.55;
     if (birdAlpha > 0.02) {
       ctx.strokeStyle = `rgba(30, 41, 59, ${birdAlpha})`;
@@ -770,7 +799,7 @@
       for (const bd of birds) {
         const flap = Math.sin(tNow * 6 + bd.phase) * 5;
         ctx.save();
-        ctx.translate(bd.x, bd.y + cameraY * 0.1);
+        ctx.translate(bd.x, bd.y + cameraY * 0.08);
         ctx.scale(bd.scale, bd.scale);
         ctx.beginPath();
         ctx.moveTo(-10, flap);
@@ -785,27 +814,26 @@
   function render(tNow) {
     drawBackground(tNow);
 
-    const originX = width / 2;
-    const originY = height - 115;
     const shakeX = screenShake > 0 ? (Math.random() - 0.5) * screenShake : 0;
     const shakeY = screenShake > 0 ? (Math.random() - 0.5) * screenShake : 0;
 
     ctx.save();
-    ctx.translate(originX + shakeX, originY + cameraY + shakeY);
+    ctx.translate(shakeX, cameraY + shakeY);
 
     // Ground platform
-    const groundGrad = ctx.createLinearGradient(0, BASE_HEIGHT, 0, BASE_HEIGHT + 180);
+    const groundTop = GROUND_Y + BASE_HEIGHT;
+    const groundGrad = ctx.createLinearGradient(0, groundTop, 0, groundTop + 120);
     groundGrad.addColorStop(0, "#334155");
-    groundGrad.addColorStop(0.3, "#1e293b");
+    groundGrad.addColorStop(0.45, "#1e293b");
     groundGrad.addColorStop(1, "#0f172a");
     ctx.fillStyle = groundGrad;
-    ctx.fillRect(-width, BASE_HEIGHT, width * 2, 260);
+    ctx.fillRect(-100, groundTop, LOGICAL_W + 200, 260);
 
-    const turfGrad = ctx.createLinearGradient(0, BASE_HEIGHT - 4, 0, BASE_HEIGHT + 12);
+    const turfGrad = ctx.createLinearGradient(0, groundTop - 4, 0, groundTop + 12);
     turfGrad.addColorStop(0, "#4ade80");
     turfGrad.addColorStop(1, "#15803d");
     ctx.fillStyle = turfGrad;
-    ctx.fillRect(-width, BASE_HEIGHT - 4, width * 2, 14);
+    ctx.fillRect(-100, groundTop - 4, LOGICAL_W + 200, 12);
 
     ctx.strokeStyle = "#86efac";
     ctx.lineWidth = 2;
@@ -813,8 +841,8 @@
     for (const g of grassBlades) {
       const sway = Math.sin(tNow * 2.2 + g.phase) * 3.5;
       ctx.beginPath();
-      ctx.moveTo(g.x, BASE_HEIGHT - 2);
-      ctx.quadraticCurveTo(g.x + sway * 0.4, BASE_HEIGHT - 2 - g.h * 0.6, g.x + sway, BASE_HEIGHT - 2 - g.h);
+      ctx.moveTo(g.x, groundTop - 2);
+      ctx.quadraticCurveTo(g.x + sway * 0.4, groundTop - 2 - g.h * 0.6, g.x + sway, groundTop - 2 - g.h);
       ctx.stroke();
     }
 
@@ -823,18 +851,18 @@
       const base = blocks[0];
       ctx.fillStyle = "rgba(0,0,0,0.35)";
       ctx.beginPath();
-      ctx.ellipse(base.x, BASE_HEIGHT + 2, base.w * 0.56, 7, 0, 0, Math.PI * 2);
+      ctx.ellipse(base.x, groundTop + 2, base.w * 0.56, 6, 0, 0, Math.PI * 2);
       ctx.fill();
       drawBlock(base.x, base.y, base.w, base.h, base.color, "rect", true, false, null);
     }
 
     // Stacked tower with balance tilt
     ctx.save();
-    ctx.translate(0, WORLD_GROUND_Y);
+    ctx.translate(CENTER_X, GROUND_Y);
     ctx.rotate(towerTilt);
     for (let i = 1; i < blocks.length; i++) {
       const b = blocks[i];
-      drawBlock(b.x, b.y - WORLD_GROUND_Y, b.w, b.h, b.color, b.shape, false, b.perfect, b.weight);
+      drawBlock(b.x - CENTER_X, b.y - GROUND_Y, b.w, b.h, b.color, b.shape, false, b.perfect, b.weight);
     }
     ctx.restore();
 
@@ -845,7 +873,7 @@
         const hits =
           activeBlock.x + activeBlock.w / 2 > top.x - top.w / 2 &&
           activeBlock.x - activeBlock.w / 2 < top.x + top.w / 2;
-        const previewY = hits ? top.y - activeBlock.h : WORLD_GROUND_Y + BASE_HEIGHT - activeBlock.h;
+        const previewY = hits ? top.y - activeBlock.h : groundTop - activeBlock.h;
 
         ctx.save();
         ctx.strokeStyle = hits ? "rgba(255,255,255,0.24)" : "rgba(248,113,113,0.32)";
@@ -887,6 +915,9 @@
     }
     ctx.globalAlpha = 1;
     ctx.restore();
+
+    // Subtle 960x540 corner ticks so all 4 corners can be verified at any size
+    drawCornerMarkers();
   }
 
   // ---------------------------------------------------------------------------
@@ -905,17 +936,25 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Input Events
+  // Input Events (mapped through canvas bounding rectangle)
   // ---------------------------------------------------------------------------
   canvas.addEventListener("pointermove", (e) => {
+    const pt = mapPointerToLogical(e);
+    pointerReadoutEl.textContent = `Pointer: ${Math.round(pt.x)}, ${Math.round(pt.y)}`;
+
     if (mode !== "playing" || !activeBlock || e.pointerType === "touch") return;
-    const rect = canvas.getBoundingClientRect();
-    activeBlock.x = clamp(e.clientX - rect.left - rect.width / 2, -activeBlock.travelRange, activeBlock.travelRange);
+    activeBlock.x = clamp(pt.x, activeBlock.minX, activeBlock.maxX);
     manualControl = true;
+  });
+
+  canvas.addEventListener("pointerleave", () => {
+    pointerReadoutEl.textContent = "Pointer: —";
   });
 
   canvas.addEventListener("pointerdown", (e) => {
     e.preventDefault();
+    const pt = mapPointerToLogical(e);
+    pointerReadoutEl.textContent = `Pointer: ${Math.round(pt.x)}, ${Math.round(pt.y)}`;
     if (mode === "playing") dropBlock();
   });
 
@@ -951,18 +990,21 @@
     startGame();
   });
 
-  restartIconBtn.addEventListener("click", (e) => {
+  retryTopBtn.addEventListener("click", (e) => {
     e.stopPropagation();
     startGame();
   });
 
-  // Initial decorative stack on the title screen
+  // Initial setup
   bestEl.textContent = best;
+  initEnvironment();
+  configureCanvas();
+
   blocks = [
-    { x: 0, y: WORLD_GROUND_Y, w: Math.min(BASE_WIDTH, width * 0.58), h: BASE_HEIGHT, shape: "rect", weight: WEIGHTS[1], color: "#334155", isBase: true, perfect: false },
-    { x: 0, y: WORLD_GROUND_Y - 30, w: 176, h: 30, shape: "bevel", weight: WEIGHTS[2], color: PALETTE[0], isBase: false, perfect: false },
-    { x: 8, y: WORLD_GROUND_Y - 58, w: 152, h: 28, shape: "trapezoid", weight: WEIGHTS[1], color: PALETTE[3], isBase: false, perfect: false },
-    { x: -6, y: WORLD_GROUND_Y - 90, w: 132, h: 32, shape: "notch", weight: WEIGHTS[0], color: PALETTE[6], isBase: false, perfect: true }
+    { x: CENTER_X, y: GROUND_Y, w: BASE_WIDTH, h: BASE_HEIGHT, shape: "rect", weight: WEIGHTS[1], color: "#334155", isBase: true, perfect: false },
+    { x: CENTER_X, y: GROUND_Y - 28, w: 176, h: 28, shape: "bevel", weight: WEIGHTS[2], color: PALETTE[0], isBase: false, perfect: false },
+    { x: CENTER_X + 8, y: GROUND_Y - 54, w: 150, h: 26, shape: "trapezoid", weight: WEIGHTS[1], color: PALETTE[3], isBase: false, perfect: false },
+    { x: CENTER_X - 6, y: GROUND_Y - 84, w: 130, h: 30, shape: "notch", weight: WEIGHTS[0], color: PALETTE[6], isBase: false, perfect: true }
   ];
 
   requestAnimationFrame(tick);
