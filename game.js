@@ -525,6 +525,26 @@
       screenShake = 4 * b.weight.mult;
     }
 
+    // Check centre of mass against supporting edges BEFORE recording tower height / best
+    activeBlock = null;
+    const base = blocks[0];
+    const leftEdge = base.x - base.w / 2;
+    const rightEdge = base.x + base.w / 2;
+    const stab = computeStability();
+    const isStable = stab.comX >= leftEdge && stab.comX <= rightEdge;
+
+    // Keep strong tilt hazard gentle/inactive during the guided starter stage
+    towerTiltTarget = hazardsActive
+      ? clamp(stab.offsetRatio, -1.1, 1.1) * MAX_TILT
+      : clamp(stab.offsetRatio, -0.3, 0.3) * MAX_TILT * 0.45;
+    targetCameraY = Math.max(0, (blocks.length - 5) * 30);
+
+    if (hazardsActive && !isStable) {
+      updateHUD();
+      triggerCollapse("Tower Tipped Over!");
+      return;
+    }
+
     const towerHeight = Math.max(0, blocks.length - 1);
     if (towerHeight >= 1 && !firstDropDone) {
       firstDropDone = true;
@@ -536,20 +556,6 @@
     if (towerHeight > best) {
       best = towerHeight;
       localStorage.setItem(STORAGE_KEY, String(best));
-    }
-
-    activeBlock = null;
-    const stab = computeStability();
-    // Keep strong tilt hazard gentle/inactive during the guided starter stage
-    towerTiltTarget = hazardsActive
-      ? clamp(stab.offsetRatio, -1.1, 1.1) * MAX_TILT
-      : clamp(stab.offsetRatio, -0.3, 0.3) * MAX_TILT * 0.45;
-    targetCameraY = Math.max(0, (blocks.length - 5) * 30);
-
-    if (hazardsActive && Math.abs(stab.offsetRatio) >= 1) {
-      updateHUD();
-      triggerCollapse("Tower Tipped Over!");
-      return;
     }
 
     mode = "playing";
@@ -1026,15 +1032,44 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Input Events (mapped through canvas bounding rectangle)
+  // Unified Actions (shared by keyboard & pointer)
+  // ---------------------------------------------------------------------------
+  function clearHeldInputs() {
+    keys.left = false;
+    keys.right = false;
+  }
+
+  function actionMoveTo(logicalX) {
+    if (mode !== "playing" || !activeBlock) return;
+    activeBlock.x = clamp(logicalX, activeBlock.minX, activeBlock.maxX);
+    manualControl = true;
+  }
+
+  function actionPrimary() {
+    if (mode === "playing") dropBlock();
+    else if (mode === "menu" || mode === "gameover") startGame();
+  }
+
+  function actionRetry() {
+    clearHeldInputs();
+    startGame();
+  }
+
+  // Clear stuck held inputs on window blur / tab switch
+  window.addEventListener("blur", clearHeldInputs);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) clearHeldInputs();
+  });
+
+  // ---------------------------------------------------------------------------
+  // Input Events (mapped through canvas bounding rectangle -> unified actions)
   // ---------------------------------------------------------------------------
   canvas.addEventListener("pointermove", (e) => {
     const pt = mapPointerToLogical(e);
     pointerReadoutEl.textContent = `Pointer: ${Math.round(pt.x)}, ${Math.round(pt.y)}`;
 
-    if (mode !== "playing" || !activeBlock || e.pointerType === "touch") return;
-    activeBlock.x = clamp(pt.x, activeBlock.minX, activeBlock.maxX);
-    manualControl = true;
+    if (e.pointerType === "touch") return;
+    actionMoveTo(pt.x);
   });
 
   canvas.addEventListener("pointerleave", () => {
@@ -1045,7 +1080,9 @@
     e.preventDefault();
     const pt = mapPointerToLogical(e);
     pointerReadoutEl.textContent = `Pointer: ${Math.round(pt.x)}, ${Math.round(pt.y)}`;
-    if (mode === "playing") dropBlock();
+    if (mode === "playing") {
+      actionPrimary();
+    }
   });
 
   window.addEventListener("keydown", (e) => {
@@ -1058,10 +1095,9 @@
     } else if (e.code === "Space" || e.code === "ArrowDown") {
       e.preventDefault();
       if (e.repeat) return;
-      if (mode === "playing") dropBlock();
-      else if (mode === "menu" || mode === "gameover") startGame();
+      actionPrimary();
     } else if (e.code === "KeyR" && (mode === "playing" || mode === "gameover")) {
-      startGame();
+      actionRetry();
     }
   });
 
@@ -1072,17 +1108,17 @@
 
   startBtn.addEventListener("click", (e) => {
     e.stopPropagation();
-    startGame();
+    actionRetry();
   });
 
   retryBtn.addEventListener("click", (e) => {
     e.stopPropagation();
-    startGame();
+    actionRetry();
   });
 
   retryTopBtn.addEventListener("click", (e) => {
     e.stopPropagation();
-    startGame();
+    actionRetry();
   });
 
   // Initial setup
