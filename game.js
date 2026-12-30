@@ -314,6 +314,7 @@
       weight,
       color: isStarter ? PALETTE[placed * 2] : PALETTE[Math.floor(Math.random() * PALETTE.length)],
       state: "selected",
+      resolved: false, // prevents double credit on a single drop
       vy: 0,
       minX,
       maxX,
@@ -425,6 +426,9 @@
   function resolveLanding() {
     const top = blocks[blocks.length - 1];
     const b = activeBlock;
+    // Exact state & double-credit guard: a dropped block can only resolve once
+    if (mode !== "dropping" || !b || b.resolved) return;
+    b.resolved = true;
 
     const bLeft = b.x - b.w / 2;
     const bRight = b.x + b.w / 2;
