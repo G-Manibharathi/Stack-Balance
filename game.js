@@ -30,6 +30,7 @@
   const startBtn = document.getElementById("start-btn");
   const gameoverOverlay = document.getElementById("gameover-overlay");
   const gameoverTitleEl = document.getElementById("gameover-title");
+  const gameoverReasonEl = document.getElementById("gameover-reason");
   const retryBtn = document.getElementById("retry-btn");
   const finalHeightEl = document.getElementById("final-height");
   const finalBestEl = document.getElementById("final-best");
@@ -93,6 +94,8 @@
   let elapsedSec = 0; // elapsed run time, frozen on completion/collapse
   let timerFrozen = false;
   const STARTER_GOAL = 3;
+  const LEVEL1_GOAL = 8; // winnable Level 1 target: 8 stable stacked blocks
+  let outcomeReason = "";
 
   let cameraY = 0;
   let targetCameraY = 0;
@@ -253,7 +256,7 @@
 
     if (stageGoalEl) {
       stageGoalEl.textContent = hazardsActive
-        ? `STAGE LIVE · ${towerHeight}`
+        ? `GOAL ${Math.min(towerHeight, LEVEL1_GOAL)}/${LEVEL1_GOAL}`
         : `STARTER ${Math.min(towerHeight, STARTER_GOAL)}/${STARTER_GOAL}`;
     }
     if (timerValueEl) {
@@ -386,6 +389,11 @@
   function triggerCollapse(reason) {
     if (mode === "collapsing" || mode === "gameover") return;
     collapseReason = reason;
+    outcomeReason = reason === "Missed the Stack!"
+      ? "The dropped block missed the tower's supporting edge."
+      : reason === "Too Narrow!"
+        ? "The remaining overlap fell below the minimum safe width."
+        : "The tower's centre of mass crossed outside the base pedestal.";
     mode = "collapsing";
     timerFrozen = true; // freeze elapsed readout on completion/collapse
     collapseTimer = 1.05;
@@ -425,6 +433,21 @@
     }
   }
 
+  function triggerWin(towerHeight) {
+    if (mode === "gameover") return;
+    mode = "gameover";
+    timerFrozen = true;
+    activeBlock = null;
+    if (towerHeight > best) {
+      best = towerHeight;
+      localStorage.setItem(STORAGE_KEY, String(best));
+    }
+    collapseReason = "Level 1 Complete!";
+    outcomeReason = `You built a stable ${towerHeight}-block tower in ${formatTime(elapsedSec)}.`;
+    showToast("YOU WIN!", "#34d399");
+    showGameOver();
+  }
+
   function showGameOver() {
     mode = "gameover";
     const towerHeight = Math.max(0, blocks.length - 1);
@@ -433,6 +456,7 @@
       localStorage.setItem(STORAGE_KEY, String(best));
     }
     gameoverTitleEl.textContent = collapseReason;
+    if (gameoverReasonEl) gameoverReasonEl.textContent = outcomeReason;
     finalHeightEl.textContent = towerHeight;
     finalBestEl.textContent = best;
     finalStabilityEl.textContent = `${lastStabilityPct}%`;
@@ -584,6 +608,13 @@
     if (towerHeight > best) {
       best = towerHeight;
       localStorage.setItem(STORAGE_KEY, String(best));
+    }
+
+    // Detect Level 1 win directly from play
+    if (towerHeight >= LEVEL1_GOAL) {
+      updateHUD();
+      triggerWin(towerHeight);
+      return;
     }
 
     mode = "playing";
