@@ -583,7 +583,16 @@
 
     cameraY = lerp(cameraY, targetCameraY, Math.min(1, dt * 6));
 
+    // Level 1 mechanic in update(): keep live tower stability & centre-of-mass tilt updated
     if (mode === "playing" || mode === "dropping") {
+      const stab = computeStability();
+      const base = blocks[0];
+      if (base) {
+        lastStabilityPct = stab.pct;
+        towerTiltTarget = hazardsActive
+          ? clamp(stab.offsetRatio, -1.1, 1.1) * MAX_TILT
+          : clamp(stab.offsetRatio, -0.3, 0.3) * MAX_TILT * 0.45;
+      }
       const force = (towerTiltTarget - towerTilt) * 14;
       towerTiltVel = (towerTiltVel + force * dt) * Math.pow(0.99, dt * 60);
       towerTilt += towerTiltVel * dt;
@@ -928,6 +937,36 @@
       ctx.ellipse(base.x, groundTop + 2, base.w * 0.56, 6, 0, 0, Math.PI * 2);
       ctx.fill();
       drawBlock(base.x, base.y, base.w, base.h, base.color, "rect", true, false, null, base.state || "completed");
+
+      // Visible Centre-of-Mass (COM) marker relative to the supporting edges
+      if (blocks.length > 1) {
+        const stab = computeStability();
+        const leftEdge = base.x - base.w / 2;
+        const rightEdge = base.x + base.w / 2;
+        const comClampedX = clamp(stab.comX, leftEdge - 14, rightEdge + 14);
+        const inside = stab.comX >= leftEdge && stab.comX <= rightEdge;
+        const markerColor = inside ? (stab.pct >= 50 ? "#34d399" : "#fbbf24") : "#f87171";
+
+        ctx.save();
+        ctx.strokeStyle = markerColor;
+        ctx.lineWidth = 2;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        ctx.moveTo(comClampedX, base.y - 26);
+        ctx.lineTo(comClampedX, base.y + base.h - 6);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.fillStyle = markerColor;
+        ctx.beginPath();
+        ctx.moveTo(comClampedX, base.y + base.h - 14);
+        ctx.lineTo(comClampedX + 5, base.y + base.h - 8);
+        ctx.lineTo(comClampedX, base.y + base.h - 2);
+        ctx.lineTo(comClampedX - 5, base.y + base.h - 8);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
     }
 
     // Stacked tower with balance tilt
