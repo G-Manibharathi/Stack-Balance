@@ -264,6 +264,22 @@
   // ---------------------------------------------------------------------------
   // Gameplay Lifecycle
   // ---------------------------------------------------------------------------
+  function makeBlockObject({ x, y, w, h, shape, weight, color, isBase = false, perfect = false, state = "idle" }) {
+    return {
+      x,
+      y,
+      w,
+      h,
+      shape,
+      weight,
+      color,
+      isBase,
+      perfect,
+      state, // "idle" | "selected" | "completed"
+      reset: { x, y, w, h, shape, weight, color, isBase, perfect, state }
+    };
+  }
+
   function spawnBlock() {
     const top = blocks[blocks.length - 1];
     const placed = Math.max(0, blocks.length - 1);
@@ -281,29 +297,35 @@
     const wFactor = isStarter ? 0.92 : (0.78 + Math.random() * 0.42);
     const w = clamp(Math.round(top.w * wFactor), 44, BASE_WIDTH);
 
-    moveDir = Math.random() < 0.5 ? 1 : -1;
+    moveDir = isStarter ? 1 : (Math.random() < 0.5 ? 1 : -1);
     autoSpeed = isStarter ? 150 : (200 + Math.min(placed * 8, 220));
 
     const minX = 120 + w / 2;
     const maxX = LOGICAL_W - 120 - w / 2;
+    const startX = placed === 0 ? CENTER_X : (manualControl ? CENTER_X : (moveDir > 0 ? minX : maxX));
+    const startY = top.y - (h * 3 + 38);
+
     activeBlock = {
-      x: manualControl ? CENTER_X : (moveDir > 0 ? minX : maxX),
-      y: top.y - (h * 3 + 38),
+      x: startX,
+      y: startY,
       w,
       h,
       shape,
       weight,
-      color: PALETTE[Math.floor(Math.random() * PALETTE.length)],
+      color: isStarter ? PALETTE[placed * 2] : PALETTE[Math.floor(Math.random() * PALETTE.length)],
+      state: "selected",
       vy: 0,
       minX,
-      maxX
+      maxX,
+      reset: { x: startX, y: startY, w, h, shape, weight, state: "selected" }
     };
     updateHUD();
   }
 
   function startGame() {
+    // Always reproduces the exact opening arrangement
     blocks = [
-      {
+      makeBlockObject({
         x: CENTER_X,
         y: GROUND_Y,
         w: BASE_WIDTH,
@@ -312,8 +334,9 @@
         weight: WEIGHTS[1],
         color: "#334155",
         isBase: true,
-        perfect: false
-      }
+        perfect: false,
+        state: "completed"
+      })
     ];
     debris = [];
     particles = [];
@@ -436,7 +459,7 @@
 
     if (isPerfect) {
       perfectCount += 1;
-      blocks.push({
+      blocks.push(makeBlockObject({
         x: top.x,
         y: landingY,
         w: b.w,
@@ -445,8 +468,9 @@
         weight: b.weight,
         color: b.color,
         isBase: false,
-        perfect: true
-      });
+        perfect: true,
+        state: "completed"
+      }));
       spawnParticles(top.x, landingY, "#fde047", 16);
       showToast("PERFECT!", "#fde047");
       screenShake = 3 * b.weight.mult;
@@ -484,7 +508,7 @@
         vAngle: (delta > 0 ? 1 : -1) * (2.2 + Math.random() * 1.8)
       });
 
-      blocks.push({
+      blocks.push(makeBlockObject({
         x: (overlapLeft + overlapRight) / 2,
         y: landingY,
         w: overlapW,
@@ -493,8 +517,9 @@
         weight: b.weight,
         color: b.color,
         isBase: false,
-        perfect: false
-      });
+        perfect: false,
+        state: "completed"
+      }));
 
       spawnParticles((overlapLeft + overlapRight) / 2, landingY + b.h / 2, b.color, 9);
       screenShake = 4 * b.weight.mult;
@@ -694,7 +719,7 @@
     }
   }
 
-  function drawBlock(x, y, w, h, color, shape = "rect", isBase = false, perfect = false, weight = null) {
+  function drawBlock(x, y, w, h, color, shape = "rect", isBase = false, perfect = false, weight = null, state = "idle") {
     const left = x - w / 2;
     buildBlockPath(left, y, w, h, shape, isBase);
     ctx.fillStyle = color;
@@ -702,19 +727,33 @@
 
     ctx.save();
     ctx.clip();
-    ctx.fillStyle = "rgba(255,255,255,0.24)";
+    ctx.fillStyle = state === "selected" ? "rgba(255,255,255,0.34)" : "rgba(255,255,255,0.22)";
     ctx.fillRect(left, y, w, 6);
     ctx.fillStyle = shadeHex(color, -32);
     ctx.fillRect(left, y + h - 5, w, 5);
     ctx.restore();
 
-    if (perfect) {
+    // Distinct visual states: idle | selected | completed
+    if (state === "selected") {
       buildBlockPath(left, y, w, h, shape, isBase);
-      ctx.strokeStyle = "rgba(254, 240, 138, 0.95)";
+      ctx.strokeStyle = "#38bdf8";
       ctx.lineWidth = 2.5;
       ctx.stroke();
+
+      // Subtle selection focus frame around active block
+      ctx.save();
+      ctx.strokeStyle = "rgba(56, 189, 248, 0.55)";
+      ctx.setLineDash([4, 3]);
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(left - 4, y - 4, w + 8, h + 8);
+      ctx.restore();
+    } else if (state === "completed") {
+      buildBlockPath(left, y, w, h, shape, isBase);
+      ctx.strokeStyle = perfect ? "rgba(254, 240, 138, 0.96)" : "rgba(15, 23, 42, 0.62)";
+      ctx.lineWidth = perfect ? 2.5 : 1.75;
+      ctx.stroke();
     } else {
-      // Crisp dark outline separates usable blocks cleanly from the muted sky background
+      // Idle state
       buildBlockPath(left, y, w, h, shape, isBase);
       ctx.strokeStyle = "rgba(15, 23, 42, 0.55)";
       ctx.lineWidth = 1.5;
@@ -882,7 +921,7 @@
       ctx.beginPath();
       ctx.ellipse(base.x, groundTop + 2, base.w * 0.56, 6, 0, 0, Math.PI * 2);
       ctx.fill();
-      drawBlock(base.x, base.y, base.w, base.h, base.color, "rect", true, false, null);
+      drawBlock(base.x, base.y, base.w, base.h, base.color, "rect", true, false, null, base.state || "completed");
     }
 
     // Stacked tower with balance tilt
@@ -891,7 +930,7 @@
     ctx.rotate(towerTilt);
     for (let i = 1; i < blocks.length; i++) {
       const b = blocks[i];
-      drawBlock(b.x - CENTER_X, b.y - GROUND_Y, b.w, b.h, b.color, b.shape, false, b.perfect, b.weight);
+      drawBlock(b.x - CENTER_X, b.y - GROUND_Y, b.w, b.h, b.color, b.shape, false, b.perfect, b.weight, b.state || "completed");
     }
     ctx.restore();
 
@@ -943,7 +982,7 @@
           ctx.restore();
         }
       }
-      drawBlock(activeBlock.x, activeBlock.y, activeBlock.w, activeBlock.h, activeBlock.color, activeBlock.shape, false, false, activeBlock.weight);
+      drawBlock(activeBlock.x, activeBlock.y, activeBlock.w, activeBlock.h, activeBlock.color, activeBlock.shape, false, false, activeBlock.weight, activeBlock.state || "selected");
     }
 
     // Debris
