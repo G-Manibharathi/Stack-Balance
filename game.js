@@ -20,6 +20,8 @@
   const bestEl = document.getElementById("best-value");
   const stabilityValueEl = document.getElementById("stability-value");
   const stabilityNeedleEl = document.getElementById("stability-needle");
+  const stageGoalEl = document.getElementById("stage-goal");
+  const timerValueEl = document.getElementById("timer-value");
   const nextWeightEl = document.getElementById("next-weight");
   const retryTopBtn = document.getElementById("retry-top-btn");
   const toastEl = document.getElementById("toast");
@@ -88,6 +90,9 @@
   let collapseTimer = 0;
   let firstDropDone = false; // short hint shown until first successful landing
   let hazardsActive = false; // kept inactive during the guided starter stage
+  let elapsedSec = 0; // elapsed run time, frozen on completion/collapse
+  let timerFrozen = false;
+  const STARTER_GOAL = 3;
 
   let cameraY = 0;
   let targetCameraY = 0;
@@ -234,10 +239,26 @@
     return { comX, offsetRatio, pct };
   }
 
+  function formatTime(sec) {
+    const whole = Math.max(0, Math.floor(sec));
+    const m = Math.floor(whole / 60);
+    const s = whole % 60;
+    return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+  }
+
   function updateHUD() {
     const towerHeight = Math.max(0, blocks.length - 1);
     heightEl.textContent = towerHeight;
     bestEl.textContent = best;
+
+    if (stageGoalEl) {
+      stageGoalEl.textContent = hazardsActive
+        ? `STAGE LIVE · ${towerHeight}`
+        : `STARTER ${Math.min(towerHeight, STARTER_GOAL)}/${STARTER_GOAL}`;
+    }
+    if (timerValueEl) {
+      timerValueEl.textContent = formatTime(elapsedSec);
+    }
 
     const stab = computeStability();
     lastStabilityPct = stab.pct;
@@ -344,6 +365,8 @@
     perfectCount = 0;
     firstDropDone = false;
     hazardsActive = false;
+    elapsedSec = 0;
+    timerFrozen = false;
     cameraY = 0;
     targetCameraY = 0;
     towerTilt = 0;
@@ -364,6 +387,7 @@
     if (mode === "collapsing" || mode === "gameover") return;
     collapseReason = reason;
     mode = "collapsing";
+    timerFrozen = true; // freeze elapsed readout on completion/collapse
     collapseTimer = 1.05;
     screenShake = 10;
 
@@ -589,6 +613,10 @@
 
     // Level 1 mechanic in update(): keep live tower stability & centre-of-mass tilt updated
     if (mode === "playing" || mode === "dropping") {
+      if (!timerFrozen) {
+        elapsedSec += dt;
+        if (timerValueEl) timerValueEl.textContent = formatTime(elapsedSec);
+      }
       const stab = computeStability();
       const base = blocks[0];
       if (base) {
